@@ -45,7 +45,7 @@ export function seedUsers(db) {
   const insert = db.prepare('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)');
   insert.run(admin.user, hashPassword(admin.pass), 'admin');
   insert.run(viewer.user, hashPassword(viewer.pass), 'viewer');
-  console.log(`Seeded default users: ${admin.user}/${admin.pass} (admin), ${viewer.user}/${viewer.pass} (viewer) - change these in .env`);
+  console.log(`Created users "${admin.user}" (admin) and "${viewer.user}" (viewer). Passwords come from .env (ADMIN_PASSWORD / VIEWER_PASSWORD); the defaults are admin123 / viewer123 - change them.`);
 }
 
 // Express middleware: requires a valid token; optionally requires a role.

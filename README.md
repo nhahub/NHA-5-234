@@ -80,6 +80,31 @@ Set `GEMINI_API_KEY` (key is sent in a header, never in the URL). "Suggest cost 
 "Explain this failure" appears on failed deployments. kubectl calls go through the same WSL/bash path as the pipeline, so kubectl does not
 need to be installed on Windows directly.
 
+## Host everything on AWS (public link, nothing runs on your laptop)
+`platform/` creates a **control server** (t3.small, Ubuntu) that runs the dashboard + backend + Terraform/Ansible/Docker/kubectl. It then creates a
+second server (k3s) for the apps you deploy, so every deployed app gets a real link `http://<server-ip>:<port>`.
+1. Push this repo to GitHub (the server clones it). Run the next commands on your computer (WSL) where `aws configure` works:
+   `cd platform && terraform init && terraform apply` (type `yes`). It prints `dashboard_url` and `ssh_command`.
+2. Wait 5-8 minutes while the server installs its tools, then run the `ssh_command`.
+3. On the server run `/opt/autodeployers/platform/setup-secrets.sh`. It asks for the dashboard passwords, Docker Hub token, Gemini API key and AWS keys,
+   writes `backend/.env` (only on the server) and starts the service. Open `dashboard_url` and sign in as `admin`.
+4. After you push new code: ssh in and run `/opt/autodeployers/platform/update.sh`.
+5. Cost control: all of this uses your AWS credits, not money, while the account stays on the Free plan. Two t3.small servers left running 24/7
+   use roughly $35-40 of credits per month, so destroy what you do not need: the app server from the dashboard server with
+   `TARGET=aws bash /opt/autodeployers/scripts/destroy.sh`, and the control server with `terraform destroy` in `platform/`.
+The link is plain `http://` (no HTTPS), so use passwords you do not use anywhere else. Logs of the first boot: `/var/log/autodeployers-init.log`.
+
+## Share it with other people (free, one port)
+The backend can serve the dashboard itself, so one tunnel is enough and nobody needs your Vite dev server.
+1. In `backend/.env` set strong values: `AUTH_SECRET` (random, 16+ chars), `ADMIN_PASSWORD`, `VIEWER_PASSWORD`, and `PUBLIC=1`.
+   If `backend/autodeployers.db` already exists with the default users, delete `autodeployers.db*` once so they are re-created.
+2. Build the dashboard once: `cd backend && npm run build:web`.
+3. Start the backend: `npm start` (it prints `Serving dashboard from frontend/dist`). Open `http://localhost:4000`.
+4. Expose port 4000 with a free tunnel, for example `cloudflared tunnel --url http://localhost:4000` (or `ngrok http 4000`).
+   Send the printed `https://...` link to your audience. The app keeps running on your computer, so keep it on during the demo.
+Viewers can only look; only the admin account can deploy. Failed sign-ins are rate-limited (8 per 15 min per IP).
+Do not hand out the admin password: an admin can deploy to your AWS account.
+
 ## Security
 Never share or commit `backend/.env` or any `kubeconfig`. If a token or key was shared, revoke it and create a new one.
 Change the default admin/viewer passwords and `AUTH_SECRET` before showing this to anyone else.

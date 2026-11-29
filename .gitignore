@@ -5,3 +5,4 @@ workspace
 .terraform
 dist
 *.db
+*.db-*

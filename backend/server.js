@@ -1,4 +1,7 @@
 import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { db } from './db.js';
 import { startDeployment, applyAction, orchestrator, target } from './runner.js';
 import { advise, explainError } from './ai.js';
@@ -8,7 +11,37 @@ import { TEMPLATES, templateById } from './templates.js';
 seedUsers(db);
 
 const app = express();
-app.use(express.json());
+app.set('trust proxy', 1); // behind a tunnel / reverse proxy, req.ip is the real client
+app.use((_req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next(); });
+app.use(express.json({ limit: '100kb' }));
+
+// ---- Public mode: refuse to start with known default passwords or a weak secret ----
+if (process.env.PUBLIC === '1') {
+  const problems = [];
+  if (!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length < 16 || /change-this|dev-secret/.test(process.env.AUTH_SECRET)) {
+    problems.push('AUTH_SECRET must be a random string of at least 16 characters.');
+  }
+  const defaults = { admin: 'admin123', viewer: 'viewer123' };
+  for (const u of db.prepare('SELECT username, role, password_hash FROM users').all()) {
+    if (verifyPassword(defaults[u.role] || '', u.password_hash)) problems.push(`User "${u.username}" still has the default password.`);
+  }
+  if (problems.length) {
+    console.error('PUBLIC=1 but the setup is not safe:\n - ' + problems.join('\n - ') +
+      '\nSet strong values in .env (delete backend/autodeployers.db* first so users are re-created), then start again.');
+    process.exit(1);
+  }
+}
+
+// ---- Login rate limit: 8 failed attempts per IP per 15 minutes ----
+const failures = new Map(); // ip -> { count, resetAt }
+const WINDOW_MS = 15 * 60 * 1000, MAX_FAILS = 8;
+const blocked = (ip) => { const f = failures.get(ip); return f && f.resetAt > Date.now() && f.count >= MAX_FAILS; };
+function noteFailure(ip) {
+  const f = failures.get(ip);
+  if (!f || f.resetAt <= Date.now()) failures.set(ip, { count: 1, resetAt: Date.now() + WINDOW_MS });
+  else f.count++;
+}
+setInterval(() => { for (const [ip, f] of failures) if (f.resetAt <= Date.now()) failures.delete(ip); }, WINDOW_MS).unref();
 
 const ENVIRONMENTS = ['dev', 'staging', 'prod'];
 
@@ -31,11 +64,14 @@ const FIELDS = 'id, name, repo_url, environment, replicas, template, status, sta
 
 // ---- Auth ----
 app.post('/api/login', (req, res) => {
+  if (blocked(req.ip)) return res.status(429).json({ error: 'Too many failed sign-in attempts. Try again in 15 minutes.' });
   const { username, password } = req.body || {};
   const row = db.prepare('SELECT * FROM users WHERE username = ?').get(String(username || ''));
   if (!row || !verifyPassword(String(password || ''), row.password_hash)) {
+    noteFailure(req.ip);
     return res.status(401).json({ error: 'Invalid username or password.' });
   }
+  failures.delete(req.ip);
   const token = signToken({ sub: row.id, username: row.username, role: row.role });
   res.json({ token, username: row.username, role: row.role });
 });
@@ -90,6 +126,15 @@ const withDep = (fn) => async (req, res) => {
 app.post('/api/deployments/:id/advice', requireAuth(), withDep((dep) => advise(dep)));
 app.post('/api/deployments/:id/explain', requireAuth(), withDep(async (dep) => ({ explanation: await explainError(dep) })));
 app.post('/api/deployments/:id/apply', requireAuth('admin'), withDep(async (dep, req) => { await applyAction(dep, req.body); return getDep(dep.id); }));
+
+// ---- Serve the built dashboard (frontend/dist) so the whole app runs on one port ----
+const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'frontend', 'dist');
+if (fs.existsSync(path.join(DIST, 'index.html'))) {
+  app.use(express.static(DIST));
+  app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(DIST, 'index.html')));
+  console.log('Serving dashboard from frontend/dist');
+}
+app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
 app.use((err, _req, res, _next) => { // malformed JSON etc.
   res.status(400).json({ error: 'Invalid request.' });
