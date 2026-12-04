@@ -1,0 +1,13 @@
+.git
+.gitignore
+**/node_modules
+**/.env
+**/*.db
+**/*.db-*
+**/workspace
+**/dist
+**/.terraform
+**/*.tfstate*
+secrets
+*.rar
+*.zip

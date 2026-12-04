@@ -1,0 +1,40 @@
+services:
+  platform:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: autodeployers/platform:local
+    container_name: autodeployers-platform
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      PORT: 4000
+      DATA_DIR: /data
+      DB_FILE: /data/autodeployers.db
+      SSH_KEY_PATH: /run/secrets/autodeployers.pem
+      TF_DATA_DIR: /data/terraform-data
+    ports:
+      - "${HOST_PORT:-4000}:4000"
+    volumes:
+      - autodeployers-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./secrets:/run/secrets:ro
+    group_add:
+      - "${DOCKER_GID:-999}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+      - /home/node/.cache:rw,noexec,nosuid,size=64m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  autodeployers-data:

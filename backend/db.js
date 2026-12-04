@@ -1,7 +1,16 @@
 import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import path from 'node:path';
 
-export const db = new Database(process.env.DB_FILE || 'autodeployers.db');
+const dbPath = path.resolve(process.env.DB_FILE || 'autodeployers.db');
+fs.mkdirSync(path.dirname(dbPath), { recursive: true, mode: 0o700 });
+export const db = new Database(dbPath);
+try { fs.chmodSync(dbPath, 0o600); } catch { /* file permissions may be managed by the volume */ }
+
 db.pragma('journal_mode = WAL');
+db.pragma('synchronous = FULL');
+db.pragma('foreign_keys = ON');
+db.pragma('busy_timeout = 5000');
 db.exec(`
 CREATE TABLE IF NOT EXISTS deployments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -23,7 +32,8 @@ CREATE TABLE IF NOT EXISTS actions (
   deployment_id INTEGER NOT NULL,
   type TEXT NOT NULL,
   detail TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (deployment_id) REFERENCES deployments(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -32,6 +42,10 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL CHECK (role IN ('admin', 'viewer')),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE INDEX IF NOT EXISTS idx_deployments_status ON deployments(status);
+CREATE INDEX IF NOT EXISTS idx_deployments_environment ON deployments(environment);
+CREATE INDEX IF NOT EXISTS idx_actions_deployment ON actions(deployment_id);
 `);
-// Added after the first release; wrap in try/catch so existing databases upgrade in place.
-try { db.exec("ALTER TABLE deployments ADD COLUMN template TEXT"); } catch { /* column already exists */ }
+
+// Additive migration for databases created by the first release.
+try { db.exec('ALTER TABLE deployments ADD COLUMN template TEXT'); } catch { /* column already exists */ }
