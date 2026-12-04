@@ -22,18 +22,18 @@ function stepState(dep, index) {
 }
 
 function Status({ status }) {
-  return <span className={`status status-${status}`}>{STATUS_TEXT[status] || status}</span>;
+  return <span className={`status status-${status}`} aria-label={`Deployment status: ${STATUS_TEXT[status] || status}`}>{STATUS_TEXT[status] || status}</span>;
 }
 
 // ---------------- Auth ----------------
 
 function useSession() {
   const [session, setSession] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(SESSION_KEY)) || null; } catch { return null; }
+    try { return JSON.parse(sessionStorage.getItem(SESSION_KEY)) || null; } catch { return null; }
   });
   useEffect(() => { setToken(session?.token || null); }, [session]);
-  const login = (s) => { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); setSession(s); };
-  const logout = () => { localStorage.removeItem(SESSION_KEY); setSession(null); };
+  const login = (s) => { sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)); setSession(s); };
+  const logout = () => { sessionStorage.removeItem(SESSION_KEY); setToken(null); setSession(null); };
   return { session, login, logout };
 }
 
@@ -46,9 +46,9 @@ function Login({ onLogin }) {
   async function submit(e) {
     e.preventDefault();
     setError(''); setBusy(true);
-    try { onLogin(await api.login(username, password)); }
+    try { onLogin(await api.login(username.trim(), password)); }
     catch (err) { setError(err.message); }
-    setBusy(false);
+    finally { setBusy(false); }
   }
 
   return (
@@ -71,7 +71,7 @@ function DeployForm({ templates, onCreated }) {
   const [form, setForm] = useState({ name: '', repoUrl: '', environment: 'dev', replicas: 1, appPort: 3000, template: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const set = (k) => (e) => setForm((current) => ({ ...current, [k]: e.target.value }));
 
   function applyTemplate(id) {
     const t = templates.find((t) => t.id === id);
@@ -86,7 +86,7 @@ function DeployForm({ templates, onCreated }) {
       setForm({ ...form, name: '', repoUrl: '' });
       onCreated(dep);
     } catch (err) { setError(err.message); }
-    setBusy(false);
+    finally { setBusy(false); }
   }
 
   const selected = templates.find((t) => t.id === form.template);
@@ -175,7 +175,8 @@ function AiPanel({ dep, isAdmin, onChanged }) {
 
   return (
     <section className="panel ai">
-      <h3>AI assistant</h3>
+      <details>
+        <summary>Optional AI assistant (Gemini)</summary>
       <div className="row buttons">
         <button onClick={getAdvice} disabled={!!busy || dep.status !== 'deployed'}>{busy === 'advice' ? 'Analyzing…' : 'Suggest cost savings'}</button>
         {dep.status === 'failed' && <button onClick={explain} disabled={!!busy}>{busy === 'explain' ? 'Reading logs…' : 'Explain this failure'}</button>}
@@ -196,21 +197,23 @@ function AiPanel({ dep, isAdmin, onChanged }) {
           {advice.actions.length === 0 && <p className="hint">No changes suggested.</p>}
         </div>
       )}
+      </details>
     </section>
   );
 }
 
 function Detail({ id, isAdmin, onChanged }) {
   const [dep, setDep] = useState(null);
-  const load = () => api.get(id).then(setDep).catch(() => {});
-  useEffect(() => { setDep(null); load(); }, [id]);
+  const [loadError, setLoadError] = useState('');
+  const load = () => api.get(id).then((value) => { setDep(value); setLoadError(''); }).catch((error) => setLoadError(error.message));
+  useEffect(() => { setDep(null); setLoadError(''); load(); }, [id]);
   useEffect(() => {
     if (dep && !ACTIVE.includes(dep.status)) return;
     const t = setInterval(load, 2000);
     return () => clearInterval(t);
   }, [id, dep?.status]);
 
-  if (!dep) return <div className="panel">Loading…</div>;
+  if (!dep) return <div className="panel" role="status">{loadError || 'Loading deployment details…'}{loadError && <button type="button" onClick={load}>Retry</button>}</div>;
   return (
     <div className="detail">
       <header className="panel head">
@@ -236,10 +239,11 @@ function Detail({ id, isAdmin, onChanged }) {
 
 function History({ onOpen }) {
   const [rows, setRows] = useState([]);
+  const [error, setError] = useState('');
   const [filters, setFilters] = useState({ status: '', environment: '', q: '' });
   const load = () => {
     const active = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
-    api.list(active).then(setRows).catch(() => {});
+    api.list(active).then((data) => { setRows(data); setError(''); }).catch((err) => setError(err.message));
   };
   useEffect(() => { load(); const t = setInterval(load, 4000); return () => clearInterval(t); }, [filters]);
 
@@ -257,19 +261,22 @@ function History({ onOpen }) {
           <option value="dev">dev</option><option value="staging">staging</option><option value="prod">prod</option>
         </select>
       </div>
-      {rows.length === 0 && <p className="hint">No deployments match these filters.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {rows.length === 0 && !error && <p className="hint">No deployments match these filters.</p>}
       {rows.length > 0 && (
-        <table className="history-table">
-          <thead><tr><th>Name</th><th>Environment</th><th>Status</th><th>Replicas</th><th>Started</th><th>Finished</th></tr></thead>
-          <tbody>
-            {rows.map((d) => (
-              <tr key={d.id} onClick={() => onOpen(d.id)}>
-                <td>{d.name}</td><td>{d.environment}</td><td><Status status={d.status} /></td>
-                <td>{d.replicas}</td><td>{d.created_at}</td><td>{d.finished_at || '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="table-wrap">
+          <table className="history-table">
+            <thead><tr><th>Name</th><th>Environment</th><th>Status</th><th>Replicas</th><th>Started</th><th>Finished</th></tr></thead>
+            <tbody>
+              {rows.map((d) => (
+                <tr key={d.id}>
+                  <td><button className="table-link" type="button" onClick={() => onOpen(d.id)}>{d.name}</button></td><td>{d.environment}</td><td><Status status={d.status} /></td>
+                  <td>{d.replicas}</td><td>{d.created_at}</td><td>{d.finished_at || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );
@@ -283,6 +290,12 @@ export default function App() {
   const [list, setList] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [selected, setSelected] = useState(null);
+
+  useEffect(() => {
+    const expire = () => logout();
+    window.addEventListener('autodeployers:session-expired', expire);
+    return () => window.removeEventListener('autodeployers:session-expired', expire);
+  }, []);
 
   const refresh = () => api.list().then(setList).catch(() => {});
   useEffect(() => {
@@ -300,7 +313,7 @@ export default function App() {
     <div className="app">
       <header className="top">
         <div className="top-row">
-          <div><h1>AutoDeployers</h1><p>Deploy a repository to Kubernetes without touching Terraform, Ansible or Jenkins.</p></div>
+          <div><h1>AutoDeployers</h1><p>Automate infrastructure provisioning and application delivery with Terraform, Ansible, Docker and Kubernetes.</p></div>
           <div className="session">
             <span>{session.username} · {session.role}</span>
             <button onClick={logout}>Sign out</button>

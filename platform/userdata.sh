@@ -42,7 +42,7 @@ mkdir -p /opt/autodeployers-data
 chmod +x /opt/autodeployers/platform/*.sh
 chown -R ubuntu:ubuntu /opt/autodeployers /opt/autodeployers-data
 usermod -aG docker ubuntu
-sudo -u ubuntu bash -c 'cd /opt/autodeployers/backend && npm install --no-audit --no-fund && npm run build:web'
+sudo -u ubuntu bash -c 'cd /opt/autodeployers/backend && npm ci --no-audit --no-fund && npm run build:web'
 
 # Service: starts only after setup-secrets.sh has written backend/.env
 cat > /etc/systemd/system/autodeployers.service <<'UNIT'

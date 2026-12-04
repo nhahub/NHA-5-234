@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Install Ansible
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ansible
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci --no-audit --no-fund
+
+      - name: Check backend syntax
+        working-directory: backend
+        run: npm run check
+
+      - name: Run backend tests
+        working-directory: backend
+        run: npm test
+
+      - name: Validate shell scripts
+        run: find scripts platform -name '*.sh' -print0 | xargs -0 -n1 bash -n
+
+      - name: Validate Terraform formatting
+        run: terraform fmt -check -recursive
+
+      - name: Validate Terraform modules
+        run: |
+          terraform -chdir=terraform init -backend=false -input=false
+          terraform -chdir=terraform validate
+          terraform -chdir=platform init -backend=false -input=false
+          terraform -chdir=platform validate
+
+      - name: Validate Ansible playbook syntax
+        run: ansible-playbook --syntax-check -i 'localhost,' -c local ansible/playbook.yml
+
+      - name: Run the full deployment pipeline in safe simulation mode
+        env:
+          DATA_DIR: ${{ runner.temp }}/autodeployers-ci
+          DRY_RUN: '1'
+          PROJECT_NAME: ci-sample-app
+          REPO_URL: https://github.com/example/ci-sample-app.git
+          ENVIRONMENT: dev
+          REPLICAS: '1'
+          APP_PORT: '3000'
+          NODE_PORT: '30100'
+          TARGET: microk8s
+        run: |
+          set -euo pipefail
+          for stage in provision configure build deploy; do
+            echo "Running ${stage} stage in DRY_RUN mode"
+            bash "scripts/${stage}.sh"
+          done
+
+      - name: Build the platform Docker image
+        run: docker build --pull -t autodeployers/platform:ci .

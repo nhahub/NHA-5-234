@@ -2,4 +2,3 @@
 *.tpl text eol=lf
 *.yml text eol=lf
 *.tf text eol=lf
-Jenkinsfile text eol=lf
