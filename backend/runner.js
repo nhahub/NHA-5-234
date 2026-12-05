@@ -167,7 +167,10 @@ async function run(id) {
   try {
     if (!dep) throw new Error('Deployment record was not found.');
     await runLocal(dep, sink);
-    db.prepare("UPDATE deployments SET status='deployed', finished_at=datetime('now') WHERE id=?").run(id);
+    // A dry run only simulates the pipeline: mark it as such and drop the placeholder URL.
+    const simulated = process.env.DRY_RUN === '1';
+    db.prepare("UPDATE deployments SET status = ?, app_url = CASE WHEN ? THEN NULL ELSE app_url END, finished_at = datetime('now') WHERE id = ?")
+      .run(simulated ? 'simulated' : 'deployed', simulated ? 1 : 0, id);
   } catch (error) {
     sink(`\nERROR: ${error.message}\n`);
     db.prepare("UPDATE deployments SET status='failed', finished_at=datetime('now') WHERE id=?").run(id);
@@ -215,8 +218,8 @@ export async function liveState(dep) {
 
 export async function applyAction(dep, action) {
   if (dep.status !== 'deployed') throw new Error('Only a deployed application can be scaled.');
-  if (action?.type !== 'scale' || !Number.isInteger(action.replicas) || action.replicas < 1 || action.replicas > 5) {
-    throw new Error('Unsupported action. Only "scale" with 1-5 replicas is allowed.');
+  if (action?.type !== 'scale' || !Number.isInteger(action.replicas) || action.replicas < 0 || action.replicas > 5) {
+    throw new Error('Unsupported action. Only "scale" with 0-5 replicas is allowed.');
   }
   if (process.env.DRY_RUN !== '1') {
     await kubectl(['scale', `deploy/${dep.name}`, `--replicas=${action.replicas}`, '-n', dep.environment]);
