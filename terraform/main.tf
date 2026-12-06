@@ -1,4 +1,8 @@
 terraform {
+  backend "local" {
+    path = "../workspace/_platform/terraform.tfstate"
+  }
+
   required_providers {
     aws = {
       source  = "hashicorp/aws"
@@ -7,14 +11,11 @@ terraform {
   }
 }
 
-provider "aws" {
-  region = var.region
-}
+provider "aws" { region = var.region }
 
 data "aws_ami" "ubuntu" {
   most_recent = true
   owners      = ["099720109477"] # Canonical
-
   filter {
     name   = "name"
     values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"]
@@ -28,7 +29,7 @@ resource "aws_key_pair" "this" {
 
 resource "aws_security_group" "this" {
   name        = "${var.project_name}-sg"
-  description = "Restricted SSH and Kubernetes API; configurable application NodePorts"
+  description = "SSH, Kubernetes API and app NodePorts"
 
   ingress {
     from_port   = 22
@@ -36,21 +37,18 @@ resource "aws_security_group" "this" {
     protocol    = "tcp"
     cidr_blocks = [var.allowed_cidr]
   }
-
   ingress {
     from_port   = 6443
     to_port     = 6443
     protocol    = "tcp"
     cidr_blocks = [var.allowed_cidr]
   }
-
   ingress {
     from_port   = 30100
-    to_port     = 30199
+    to_port     = 30100
     protocol    = "tcp"
-    cidr_blocks = [var.app_ingress_cidr]
+    cidr_blocks = ["0.0.0.0/0"]
   }
-
   egress {
     from_port   = 0
     to_port     = 0
@@ -65,13 +63,7 @@ resource "aws_instance" "this" {
   key_name               = aws_key_pair.this.key_name
   vpc_security_group_ids = [aws_security_group.this.id]
 
-  metadata_options {
-    http_endpoint = "enabled"
-    http_tokens   = "required"
-  }
-
   root_block_device {
-    encrypted   = true
     volume_size = 20
     volume_type = "gp3"
   }

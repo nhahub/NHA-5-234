@@ -3,6 +3,6 @@
 set -euo pipefail
 cd /opt/autodeployers
 git pull --ff-only
-cd backend && npm ci --no-audit --no-fund && npm run build:web
+cd backend && npm install --no-audit --no-fund && npm run build:web
 sudo systemctl restart autodeployers
 systemctl is-active autodeployers
