@@ -5,7 +5,9 @@
   "scripts": {
     "start": "node --env-file=.env server.js",
     "dev": "node --env-file=.env --watch server.js",
-    "build:web": "npm --prefix ../frontend install && npm --prefix ../frontend run build"
+    "build:web": "npm --prefix ../frontend install && npm --prefix ../frontend run build",
+    "check": "node --check server.js && node --check auth.js && node --check db.js && node --check runner.js && node --check validation.js && node --check ai.js && node --check templates.js",
+    "test": "node --test"
   },
   "dependencies": {
     "better-sqlite3": "^11.0.0",
