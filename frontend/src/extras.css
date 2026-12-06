@@ -3,7 +3,7 @@
 .ambient i:nth-child(1){background:var(--cyan);top:-18vmax;right:-10vmax}.ambient i:nth-child(2){background:var(--indigo);bottom:-22vmax;left:20vw;animation-delay:-8s}
 @keyframes float{to{transform:translate(-6vw,5vh) scale(1.12)}}
 .sidebar{color:#e3e8ff}.sidebar button{color:#e3e8ff}.side-foot .who{color:#c5cdee}.sidebar nav button svg{color:var(--cyan);flex:none}.ai h3:before{content:none}
-.ai h3{display:flex;align-items:center;gap:6px}.ai h3 svg{color:var(--violet)}.ai summary svg{vertical-align:-3px;margin-right:4px;color:var(--violet)}
+.ai h3{display:flex;align-items:center;gap:6px}.ai h3 svg{color:var(--violet)}
 .topbar{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
 .top-right{display:flex;align-items:center;gap:10px}.top-right button.primary{display:inline-flex;align-items:center;gap:6px}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:600;background:#e7f7ef;color:#065f46}

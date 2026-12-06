@@ -38,18 +38,18 @@ function Stat({ label, value, tone, i }) {
 }
 
 function Status({ status }) {
-  return <span className={`status status-${status}`} aria-label={`Deployment status: ${STATUS_TEXT[status] || status}`}>{STATUS_TEXT[status] || status}</span>;
+  return <span className={`status status-${status}`}>{STATUS_TEXT[status] || status}</span>;
 }
 
 // ---------------- Auth ----------------
 
 function useSession() {
   const [session, setSession] = useState(() => {
-    try { return JSON.parse(sessionStorage.getItem(SESSION_KEY)) || null; } catch { return null; }
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY)) || null; } catch { return null; }
   });
   useEffect(() => { setToken(session?.token || null); }, [session]);
-  const login = (s) => { sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)); setSession(s); };
-  const logout = () => { sessionStorage.removeItem(SESSION_KEY); setToken(null); setSession(null); };
+  const login = (s) => { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); setSession(s); };
+  const logout = () => { localStorage.removeItem(SESSION_KEY); setSession(null); };
   return { session, login, logout };
 }
 
@@ -62,9 +62,9 @@ function Login({ onLogin }) {
   async function submit(e) {
     e.preventDefault();
     setError(''); setBusy(true);
-    try { onLogin(await api.login(username.trim(), password)); }
+    try { onLogin(await api.login(username, password)); }
     catch (err) { setError(err.message); }
-    finally { setBusy(false); }
+    setBusy(false);
   }
 
   return (
@@ -88,7 +88,7 @@ function DeployForm({ templates, onCreated }) {
   const [form, setForm] = useState({ name: '', repoUrl: '', environment: 'dev', replicas: 1, appPort: 3000, template: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const set = (k) => (e) => setForm((current) => ({ ...current, [k]: e.target.value }));
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   function applyTemplate(id) {
     const t = templates.find((t) => t.id === id);
@@ -103,7 +103,7 @@ function DeployForm({ templates, onCreated }) {
       setForm({ ...form, name: '', repoUrl: '' });
       onCreated(dep);
     } catch (err) { setError(err.message); }
-    finally { setBusy(false); }
+    setBusy(false);
   }
 
   const selected = templates.find((t) => t.id === form.template);
@@ -191,8 +191,7 @@ function AiPanel({ dep, isAdmin, onChanged }) {
 
   return (
     <section className="panel ai">
-      <details>
-        <summary><Icon n="spark" s={16} /> Optional AI assistant (Gemini)</summary>
+      <h3><Icon n="spark" s={16} /> AI assistant</h3>
       <div className="row buttons">
         <button onClick={getAdvice} disabled={!!busy || dep.status !== 'deployed'}>{busy === 'advice' ? 'Analyzing…' : 'Suggest cost savings'}</button>
         {dep.status === 'failed' && <button onClick={explain} disabled={!!busy}>{busy === 'explain' ? 'Reading logs…' : 'Explain this failure'}</button>}
@@ -214,7 +213,6 @@ function AiPanel({ dep, isAdmin, onChanged }) {
           {advice.actions.length === 0 && <p className="hint">No changes suggested.</p>}
         </div>
       )}
-      </details>
       {confirm && (
         <Modal title="Apply this change?" onClose={() => setConfirm(null)} actions={<><button onClick={() => setConfirm(null)}>Cancel</button><button className="primary" onClick={() => { const a = confirm; setConfirm(null); apply(a); }}>Apply</button></>}>
           <p>Set <b>{dep.name}</b> to <b>{confirm.replicas}</b> replica{confirm.replicas === 1 ? '' : 's'}.</p>
@@ -227,20 +225,15 @@ function AiPanel({ dep, isAdmin, onChanged }) {
 
 function Detail({ id, isAdmin, onChanged }) {
   const [dep, setDep] = useState(null);
-  const [loadError, setLoadError] = useState('');
-  const load = () => api.get(id).then((value) => { setDep(value); setLoadError(''); }).catch((error) => setLoadError(error.message));
-  useEffect(() => { setDep(null); setLoadError(''); load(); }, [id]);
+  const load = () => api.get(id).then(setDep).catch(() => {});
+  useEffect(() => { setDep(null); load(); }, [id]);
   useEffect(() => {
     if (dep && !ACTIVE.includes(dep.status)) return;
     const t = setInterval(load, 2000);
     return () => clearInterval(t);
   }, [id, dep?.status]);
 
-  if (!dep) return (
-    <div className="panel" role="status">
-      {loadError ? <>{loadError} <button type="button" onClick={load}>Retry</button></> : <><div className="skeleton" /><div className="skeleton short" /><div className="skeleton" /></>}
-    </div>
-  );
+  if (!dep) return <div className="panel"><div className="skeleton" /><div className="skeleton short" /><div className="skeleton" /></div>;
   return (
     <div className="detail">
       <header className="panel head">
@@ -267,11 +260,10 @@ function Detail({ id, isAdmin, onChanged }) {
 
 function History({ onOpen }) {
   const [rows, setRows] = useState([]);
-  const [error, setError] = useState('');
   const [filters, setFilters] = useState({ status: '', environment: '', q: '' });
   const load = () => {
     const active = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
-    api.list(active).then((data) => { setRows(data); setError(''); }).catch((err) => setError(err.message));
+    api.list(active).then(setRows).catch(() => {});
   };
   useEffect(() => { load(); const t = setInterval(load, 4000); return () => clearInterval(t); }, [filters]);
 
@@ -289,22 +281,19 @@ function History({ onOpen }) {
           <option value="dev">dev</option><option value="staging">staging</option><option value="prod">prod</option>
         </select>
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
-      {rows.length === 0 && !error && <p className="hint">No deployments match these filters.</p>}
+      {rows.length === 0 && <p className="hint">No deployments match these filters.</p>}
       {rows.length > 0 && (
-        <div className="table-wrap">
-          <table className="history-table">
-            <thead><tr><th>Name</th><th>Environment</th><th>Status</th><th>Replicas</th><th>Started</th><th>Finished</th></tr></thead>
-            <tbody>
-              {rows.map((d, i) => (
-                <tr key={d.id} style={{ '--i': Math.min(i, 12) }}>
-                  <td><button className="table-link" type="button" onClick={() => onOpen(d.id)}>{d.name}</button></td><td>{d.environment}</td><td><Status status={d.status} /></td>
-                  <td>{d.replicas}</td><td>{d.created_at}</td><td>{d.finished_at || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <table className="history-table">
+          <thead><tr><th>Name</th><th>Environment</th><th>Status</th><th>Replicas</th><th>Started</th><th>Finished</th></tr></thead>
+          <tbody>
+            {rows.map((d, i) => (
+              <tr key={d.id} style={{ '--i': Math.min(i, 12) }} onClick={() => onOpen(d.id)}>
+                <td>{d.name}</td><td>{d.environment}</td><td><Status status={d.status} /></td>
+                <td>{d.replicas}</td><td>{d.created_at}</td><td>{d.finished_at || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </div>
   );
@@ -322,12 +311,6 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [toasts, push] = useToasts();
   const prev = useRef({});
-
-  useEffect(() => {
-    const expire = () => logout();
-    window.addEventListener('autodeployers:session-expired', expire);
-    return () => window.removeEventListener('autodeployers:session-expired', expire);
-  }, []);
 
   const refresh = () => api.list().then((l) => { setList(l); setLoaded(true); }).catch(() => {});
   useEffect(() => {
@@ -371,7 +354,7 @@ export default function App() {
 
       <div className="content">
         <header className="topbar">
-          <div><h1>{TITLE[tab]}</h1><p>Automate infrastructure provisioning and application delivery with Terraform, Ansible, Docker and Kubernetes.</p></div>
+          <div><h1>{TITLE[tab]}</h1><p>Deploy a repository to Kubernetes without touching Terraform, Ansible or Jenkins.</p></div>
           <div className="top-right">
             <span className={`pill ${loaded ? '' : 'off'}`}><i />{loaded ? 'Connected' : 'Connecting…'}</span>
             {isAdmin && <button className="primary" onClick={() => setTab('deploy')}><Icon n="plus" s={16} /> New deployment</button>}
