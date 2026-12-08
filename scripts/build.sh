@@ -5,6 +5,7 @@ if dry; then echo "[dry-run] docker build + push"; sleep 1; echo "demo/$PROJECT_
 
 : "${REPO_URL:?}" "${DOCKER_USER:?DOCKER_USER is required}" "${DOCKER_TOKEN:?DOCKER_TOKEN is required}"
 rm -rf "$WORK/src"
+
 git clone --depth 1 -- "$REPO_URL" "$WORK/src"
 TAG="$(git -C "$WORK/src" rev-parse --short HEAD)"
 IMAGE="$DOCKER_USER/$PROJECT_NAME:$TAG"
