@@ -1,5 +1,7 @@
 # AutoDeployers – Intelligent Infrastructure Automation Platform
 
+![AutoDeployers - Intelligent Infrastructure Automation Platform](Docs/infographic.png)
+
 Dashboard → sign-in (RBAC) → pipeline scripts → (Terraform + Ansible on AWS **or** MicroK8s on your machine) → Docker Hub → Kubernetes → Gemini for cost advice.
 
 ```
